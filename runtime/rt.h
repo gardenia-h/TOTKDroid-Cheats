@@ -62,6 +62,7 @@ extern uint64_t g_guest_lo;
 // very same files as BOTW 1.8.2's, SDK 20.5.6; 1.4.3's are SDK 20.5.22, the same line.)
 // (GAME_V_*, game_version_of_build, game_version_name: runtime/paths.h)
 extern int g_game_version;
+extern uint8_t g_main_build_id[32];
 // SDK 20 (BOTW 1.8.2; TOTK 1.4.3's 20.5.22): NVN 55's device info, timed-out condition variable waits
 static inline int game_new_sdk(void) { return g_game_version == 182 || g_game_version == GAME_V_143; }
 // The program id, from main.npdm (runtime/main.c boot; TOTK's until then): GetInfo, the add-on content base id

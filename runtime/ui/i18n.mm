@@ -19,6 +19,7 @@
 #endif
 
 extern "C" {
+#include "../cheatvm.h"
 #include "../settings.h"
 }
 
@@ -145,15 +146,19 @@ void i18n_merge_fonts(ImFontAtlas *atlas, float size_px, const char *base) {
     // into the font just added, with the glyphs the menu language's table uses (a few hundred, not whole scripts: the
     // atlas stays small)
     const Table *t = menu_table();
-    if (!t) return;
-    const char *code = t->code;
-    bool cjk = !strcmp(code, "ja") || !strcmp(code, "ko") || !strncmp(code, "zh", 2);
+    const char *code = t ? t->code : "zh-Hans";
+    bool cjk = !t || !strcmp(code, "ja") || !strcmp(code, "ko") || !strncmp(code, "zh", 2);
     if (!cjk && strcmp(code, "ru")) return;
     static ImVector<ImWchar> ranges;
     if (ranges.empty()) {
         ImFontGlyphRangesBuilder b;
-        for (size_t i = 0; i < t->n; i++) b.AddText(t->rows[i][1]);
+        if (t) for (size_t i = 0; i < t->n; i++) b.AddText(t->rows[i][1]);
         b.AddText("0123456789 %.,:;!?()[]/-+x");
+        if (cjk) {
+            b.AddText("無限无限生命體体力耐力耐久電池电池馬匹马匹潛行潜行溫度温度防護防护免疫火焰高溫寒冷瘴氣瘴气效果賢者贤者技能瞬發瞬发加速武器蓄力弓箭充能速射傷害伤害倍率移動移动月跳滑翔傘伞俯沖冲更高跳躍跃默認认奔跑行走物品數量数量免費免费購物购物裝備装备箭矢左納纳烏乌裝置装置持續持续時間时间閃爍闪烁消失食物使用顯示显示所有神廟庙洞窟位置克洛格種子种子樹树根鳥鸟望臺台龍龙之淚泪惡魔恶魔雕像村莊庄驛驿站未訪問访问洞穴水井深穴大妖精拉姆達达寶藏宝藏舊旧地圖图五大神殿扭蛋機机小游戲游戏區域区域餐廳餐厅移除生成限制靜止静止恢復恢复倒轉转快進进白天延長长任務务計時计时器增加秒掌機底座模式禁用霧雾氣啟启立即血月開开關关導入导入金手指作弊代碼码檔案文件成功失敗败原版還原还原清空");
+            static char cheat_text[32768];
+            if (cheatvm_collect_text(cheat_text, sizeof cheat_text) > 0) b.AddText(cheat_text);
+        }
         b.BuildRanges(&ranges);
     }
     // Candidates, the language's own first: Xiaomi's MiSans (HyperOS), then Google's NotoSansCJK collection (Japanese,

@@ -496,7 +496,23 @@ extern _Atomic int32_t g_touch_lx, g_touch_ly, g_touch_rx, g_touch_ry;
 #define TOUCH_RX 0
 #define TOUCH_RY 0
 #endif
-uint64_t input_buttons_now(void) { return (menu_input_captured() ? 0 : key_buttons | pad_buttons | TOUCH_BUTTONS) | script_buttons; }
+uint64_t input_buttons_now(void) {
+    bool menu = menu_input_captured();
+    uint64_t b = (menu ? 0 : key_buttons | pad_buttons | TOUCH_BUTTONS) | script_buttons;
+    int32_t lx = (menu ? 0 : key_lx + pad_lx + TOUCH_LX) + script_lx;
+    int32_t ly = (menu ? 0 : key_ly + pad_ly + TOUCH_LY) + script_ly;
+    int32_t rx = (menu ? 0 : key_rx + pad_rx + TOUCH_RX) + script_rx;
+    int32_t ry = (menu ? 0 : key_ry + pad_ry + TOUCH_RY) + script_ry;
+    if (lx < -16000) b |= 1ull << 16;
+    if (ly >  16000) b |= 1ull << 17;
+    if (lx >  16000) b |= 1ull << 18;
+    if (ly < -16000) b |= 1ull << 19;
+    if (rx < -16000) b |= 1ull << 20;
+    if (ry >  16000) b |= 1ull << 21;
+    if (rx >  16000) b |= 1ull << 22;
+    if (ry < -16000) b |= 1ull << 23;
+    return b;
+}
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
 

@@ -16,6 +16,7 @@ typedef struct { uint32_t name; uint8_t info, other; uint16_t shndx; uint64_t va
 typedef struct { uint64_t off, info; int64_t addend; } Elf64Rela;
 
 int g_game_version;
+uint8_t g_main_build_id[32];
 uint64_t g_program_id = 0x0100F2C0115B6000ull;  // (Tears of the Kingdom)
 uint64_t g_system_resource_size;
 
@@ -85,6 +86,7 @@ static void load_nso(Module *m, const char *path, uint64_t base) {
     uint8_t *raw = read_file(path, &len);
     if (!raw || memcmp(raw, "NSO0", 4)) FATAL("cannot load %s\n", path);
     if (base == MAIN_BASE) {  // (the game's version: g_game_version)
+        memcpy(g_main_build_id, raw + 0x40, 32);
         g_game_version = game_version_of_build(raw + 0x40);
         LOG("[loader] main build %02x%02x%02x%02x...: game version %d\n", raw[0x40], raw[0x41], raw[0x42], raw[0x43],
             g_game_version);

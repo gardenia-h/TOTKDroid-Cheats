@@ -81,12 +81,14 @@ public class TOTKRecompAndroidActivity extends SDLActivity {
     private static native String nativeImageLoose(int fd);
     private static native void nativeDriverPicked(String name);
     private static native void nativeModImportDone(String message);
+    private static native void nativeCheatImportDone(String message);
     private static native void nativeLogFolderPicked(String name);
 
     private static native String nativeSaveDir();  // (this version's save_0, absolute)
     private static native void nativeSaveDone(int result, String detail);
     private static final int REQ_GAME = 0x4c41, REQ_DRIVER = 0x4c42, REQ_MOD = 0x4c46, REQ_LOG = 0x4c47,
-            REQ_DRIVER_RECOVER = 0x4c48, REQ_SAVE_IN = 0x4c49, REQ_SAVE_OUT = 0x4c4a, REQ_SAVE_IN_TREE = 0x4c4c, REQ_LSFG = 0x4c4e;
+            REQ_DRIVER_RECOVER = 0x4c48, REQ_SAVE_IN = 0x4c49, REQ_SAVE_OUT = 0x4c4a, REQ_SAVE_IN_TREE = 0x4c4c,
+            REQ_LSFG = 0x4c4e, REQ_CHEAT = 0x4c4f;
     private static native void nativeLsfgImported(int result, String detail);  // (0 imported, 1 cancelled, 2 failed)
     private static TOTKRecompAndroidActivity self;
 
@@ -421,6 +423,12 @@ public class TOTKRecompAndroidActivity extends SDLActivity {
             Uri f = result == Activity.RESULT_OK && data != null ? data.getData() : null;
             if (f == null) nativeLsfgImported(1, "");
             else new Thread(() -> importLsfgDll(f), "lsfg-dll").start();
+            return;
+        }
+        if (req == REQ_CHEAT) {
+            Uri f = result == Activity.RESULT_OK && data != null ? data.getData() : null;
+            if (f == null) nativeCheatImportDone("2|");
+            else new Thread(() -> importCheatUri(f), "cheat-import").start();
             return;
         }
         if (req == REQ_LOG) {
@@ -1636,5 +1644,115 @@ public class TOTKRecompAndroidActivity extends SDLActivity {
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) deleteTree(k);
         f.delete();
+    }
+
+    // ---- cheats (.txt or .zip holding <buildId>.txt, imported into <data_root>/cheats/<buildId>.txt)
+    private static String cheatDestDir, cheatBuildId;
+
+    public static void importCheatFile(String destDir, String buildId) {
+        cheatDestDir = destDir;
+        cheatBuildId = buildId != null && !buildId.isEmpty() ? buildId : "277178b7dba1b6d4";
+        self.runOnUiThread(() -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                self.startActivityForResult(i, REQ_CHEAT);
+            } catch (Exception e) {
+                nativeCheatImportDone("0|" + e.getMessage());
+            }
+        });
+    }
+
+    private void importCheatUri(Uri u) {
+        File dir = new File(cheatDestDir != null ? cheatDestDir : new File(getExternalFilesDir(null), "cheats").getPath());
+        String bid = cheatBuildId != null && !cheatBuildId.isEmpty() ? cheatBuildId : "277178b7dba1b6d4";
+        File tmp = new File(dir, bid + ".txt.tmp");
+        File dst = new File(dir, bid + ".txt");
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Could not create the cheats folder.");
+            String displayName = u.getLastPathSegment();
+            try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) displayName = c.getString(0);
+            } catch (Exception ignored) {}
+
+            byte[] raw;
+            try (InputStream in = getContentResolver().openInputStream(u)) {
+                if (in == null) throw new IOException("Could not open the selected file.");
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[1 << 15];
+                int total = 0;
+                for (int r; (r = in.read(buf)) > 0; ) {
+                    total += r;
+                    if (total > (4 << 20)) throw new IOException("File is larger than 4 MB.");
+                    bos.write(buf, 0, r);
+                }
+                raw = bos.toByteArray();
+            }
+
+            byte[] txtBytes = null;
+            String pickedName = displayName != null ? displayName : (bid + ".txt");
+            if (raw.length >= 4 && raw[0] == 'P' && raw[1] == 'K' && raw[2] == 3 && raw[3] == 4) {
+                // ZIP archive: prefer <bid>.txt (case-insensitive), else accept a single .txt entry
+                byte[] fallback = null;
+                String fallbackName = null;
+                int txtCount = 0;
+                try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(raw))) {
+                    for (java.util.zip.ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                        if (e.isDirectory()) continue;
+                        String n = e.getName().replace('\\', '/');
+                        String base = n.contains("/") ? n.substring(n.lastIndexOf('/') + 1) : n;
+                        if (!base.toLowerCase().endsWith(".txt")) continue;
+                        java.io.ByteArrayOutputStream ebos = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[1 << 14];
+                        int etotal = 0;
+                        for (int r; (r = z.read(buf)) > 0; ) {
+                            etotal += r;
+                            if (etotal > (2 << 20)) throw new IOException("Cheat .txt inside zip is larger than 2 MB.");
+                            ebos.write(buf, 0, r);
+                        }
+                        if (base.equalsIgnoreCase(bid + ".txt")) {
+                            txtBytes = ebos.toByteArray();
+                            pickedName = base;
+                            break;
+                        }
+                        txtCount++;
+                        if (txtCount == 1) {
+                            fallback = ebos.toByteArray();
+                            fallbackName = base;
+                        }
+                    }
+                }
+                if (txtBytes == null) {
+                    if (txtCount == 1 && fallback != null) {
+                        txtBytes = fallback;
+                        pickedName = fallbackName;
+                    } else if (txtCount == 0) {
+                        throw new IOException("No .txt cheat file found inside the selected .zip.");
+                    } else {
+                        throw new IOException("Multiple .txt files in .zip and none named " + bid + ".txt.");
+                    }
+                }
+            } else {
+                if (raw.length > (2 << 20)) throw new IOException("Cheat .txt file is larger than 2 MB.");
+                txtBytes = raw;
+            }
+
+            boolean hasBracket = false;
+            for (byte b : txtBytes) {
+                if (b == '[' || b == '{') { hasBracket = true; break; }
+            }
+            if (!hasBracket) throw new IOException("Selected file does not look like an Atmosphere cheat .txt.");
+
+            try (OutputStream o = new FileOutputStream(tmp)) { o.write(txtBytes); }
+            if (dst.exists() && !dst.delete()) throw new IOException("Could not replace the existing cheat file.");
+            if (!tmp.renameTo(dst)) throw new IOException("Could not save cheat file.");
+            Log.i(TAG, "cheat imported into " + dst + " (" + txtBytes.length + " bytes)");
+            nativeCheatImportDone("1|" + pickedName);
+        } catch (Exception e) {
+            tmp.delete();
+            Log.e(TAG, "cheat import", e);
+            nativeCheatImportDone("0|" + (e.getMessage() != null ? e.getMessage() : e.toString()));
+        }
     }
 }

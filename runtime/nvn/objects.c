@@ -2197,6 +2197,7 @@ NVN(nvnQueuePresentTexture) {
         }
     }
     frame_step_update(plat_now_ns());  // (TOTK 1.4.3's world step: the time between presents)
+    { extern void cheatvm_frame(void); cheatvm_frame(); }
     if (i >= 0 && i < w->num) backend_present(HOST(NvnTexture, w->textures[i]));
 }
 
