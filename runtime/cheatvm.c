@@ -12,13 +12,14 @@
 
 #ifdef CHEATVM_TEST
 #define LOG(...) fprintf(stderr, __VA_ARGS__)
-#define CHEATVM_ENSURE() ((void)0)
 #else
 #include <dirent.h>
 #include <pthread.h>
+#include <strings.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 
+#include "hle.h"
 #include "kernel.h"
 #include "paths.h"
 #include "rt.h"
@@ -1066,7 +1067,9 @@ size_t cheatvm_collect_text(char *out, size_t cap) { if (cap) out[0] = 0; return
 
 int cheatvm_count(void) {
     CV_LOCK();
-    CHEATVM_ENSURE();
+#ifndef CHEATVM_TEST
+    ensure_loaded_locked();
+#endif
     int n = g_n - (g_n && g_c[0].master);
     CV_UNLOCK();
     return n;
